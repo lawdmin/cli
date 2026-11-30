@@ -1,6 +1,6 @@
 {
   "name": "@lawdmin/cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Sign in to LawAdmin, reuse a short-lived session, read firm content, and save reviewed drafts",
   "license": "MIT",
   "type": "module",
@@ -15,7 +15,8 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "prepublishOnly": "npm test"
   },
   "engines": {
     "node": ">=24"
