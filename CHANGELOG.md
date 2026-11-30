@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-11-30)
 
-- License the CLI under MIT and publish its source at https://github.com/lawdmin/cli.
+- License the CLI under MIT. Source, issues and releases now live at https://github.com/lawdmin/cli.
+- Add `repository` and issue-tracker links to the package metadata, and ship `README.md` and `LICENSE` in the package.
+- No behavior change: `lawadmin.mjs` is identical to 0.3.0.
 
 ## 0.3.0
 
