@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: mailto:contact@lawdmin.com
+    about: Please report vulnerabilities privately by email, not as a public issue.
