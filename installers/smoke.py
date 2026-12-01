@@ -1,4 +1,5 @@
 """Exercise the installed launcher against a disposable local CLI API."""
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -34,8 +35,11 @@ class Fixture(BaseHTTPRequestHandler):
             drafts.append(data)
 
 drafts = []
-with HTTPServer(('127.0.0.1', 0), Fixture) as server, tempfile.TemporaryDirectory() as tmp:
-    Thread(target=server.serve_forever, daemon=True).start()
+with HTTPServer(('127.0.0.1', 0), Fixture) as server, tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup:
+    worker = Thread(target=server.serve_forever)
+    worker.start()
+    cleanup.callback(worker.join)
+    cleanup.callback(server.shutdown)
     fixture = Path(__file__).resolve().parents[1] / 'test/fixtures/terminal-prompts.mjs'
     windows = os.name == 'nt'
     system_path = str(Path(os.environ['SystemRoot'], 'System32')) if windows else '/usr/bin:/bin'
