@@ -19,7 +19,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           LDM_NODE="$(command -v node)" sh installers/macos.sh
-          sudo installer -pkg dist/ldm-macos-*.pkg -target /
+          sudo /usr/bin/env PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -ec 'if command -v node; then exit 1; fi; installer -pkg "$1" -target /' sh dist/ldm-macos-*.pkg
           python3 installers/smoke.py /usr/local/bin/ldm
       - name: Build and install Windows package
         if: runner.os == 'Windows'
@@ -29,6 +29,9 @@ jobs:
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DRuntime=$runtime" "/DVersion=$version" installers/windows.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python = (Get-Command python.exe).Source
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          if (Get-Command node -ErrorAction SilentlyContinue) { throw "Unexpected Node on PATH" }
           $setup = Start-Process dist/ldm-windows-x64.exe -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
           if ($setup.ExitCode) { exit $setup.ExitCode }
-          python installers/smoke.py "$env:LOCALAPPDATA\Programs\Lawdmin\bin\ldm.cmd"
+          & $python installers/smoke.py "$env:LOCALAPPDATA\Programs\Lawdmin\bin\ldm.cmd"
