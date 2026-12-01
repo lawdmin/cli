@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 (2026-12-01)
+
+- Add `ldm --firm SLUG login` for existing firm members. The `session` command remains available.
+- Ask users to confirm new firm registration before starting signup.
+
 ## 0.4.0 (2026-12-01)
 
 - Install ldm on Windows x64 and macOS with a bundled runtime.

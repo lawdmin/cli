@@ -11,8 +11,9 @@ const help = `LawAdmin CLI (email code sign-in)
 Usage: lawadmin [--browser] [--base URL] [--no-session] signup [--firm SLUG]
        lawadmin --firm SLUG [--browser] [--base URL] [--no-session] COMMAND [arguments]
        lawadmin logout
-  signup
-  session
+  signup   Register a new firm (requires confirmation)
+  login    Sign in to an existing firm with an invited email
+  session  Alias for login
   draft new
   link-save JSON_FILE [JSON_FILE...]
   entries list [--limit N] [--cursor UUID]
@@ -204,7 +205,8 @@ async function main() {
   if (base.username || base.password || base.search || base.hash || base.pathname !== '/' || !((base.protocol === 'https:' && base.hostname === 'app.lawdmin.com' && !base.port) || (base.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(base.hostname)))) throw new Error('Use https://app.lawdmin.com or a local development origin');
   const useBrowser = takeFlag('--browser');
   const noSession = takeFlag('--no-session');
-  const [command, ...args] = argv;
+  const [requestedCommand, ...args] = argv;
+  const command = requestedCommand === 'login' ? 'session' : requestedCommand;
 
   if (command === 'logout') {
     if (args.length) throw new Error('Unknown command or arguments; use --help');
@@ -299,6 +301,12 @@ async function main() {
       }
     }
     if (!session) {
+      if (command === 'signup') {
+        const confirmation = await getPrompt().question(
+          'Register a new firm? Type SIGNUP to continue. For an existing firm, use ldm --firm SLUG login: ',
+        );
+        if (confirmation !== 'SIGNUP') throw new Error('New firm signup cancelled');
+      }
       if (useBrowser) {
         browser = await chromium.launch({ headless: false });
         const context = await browser.newContext();
