@@ -1,11 +1,12 @@
 {
   "name": "@lawdmin/cli",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Sign in to LawAdmin, reuse a short-lived session, read firm content, and save reviewed drafts",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "lawadmin": "lawadmin.mjs"
+    "lawadmin": "lawadmin.mjs",
+    "ldm": "lawadmin.mjs"
   },
   "files": [
     "lawadmin.mjs",

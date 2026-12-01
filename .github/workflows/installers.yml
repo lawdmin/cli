@@ -1,0 +1,45 @@
+name: Standalone installers
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.2
+      - run: npm ci --ignore-scripts
+      - name: Fetch bundled runtime license
+        shell: bash
+        run: curl --fail --location https://raw.githubusercontent.com/nodejs/node/v24.22.2/LICENSE --output installers/NODE-LICENSE.txt
+      - name: Build and install macOS package
+        if: runner.os == 'macOS'
+        run: |
+          LDM_NODE="$(command -v node)" sh installers/macos.sh
+          sudo /usr/bin/env PATH=/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -ec 'if command -v node; then exit 1; fi; installer -pkg "$1" -target /' sh dist/ldm-macos-*.pkg
+          python3 installers/smoke.py /usr/local/bin/ldm
+      - name: Build and install Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $runtime = (Get-Command node.exe).Source
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DRuntime=$runtime" "/DVersion=$version" installers/windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $python = (Get-Command python.exe).Source
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          if (Get-Command node -ErrorAction SilentlyContinue) { throw "Unexpected Node on PATH" }
+          $setup = Start-Process dist/ldm-windows-x64.exe -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { exit $setup.ExitCode }
+          & $python installers/smoke.py "$env:LOCALAPPDATA\Programs\Lawdmin\bin\ldm.cmd"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error

@@ -4,7 +4,22 @@
 
 The LawAdmin CLI is provided by [LawAdmin](https://lawdmin.com/landing). The published package is [`@lawdmin/cli`](https://www.npmjs.com/package/@lawdmin/cli). It signs in to LawAdmin, reads firm content, and saves reviewed data as private drafts.
 
-## Install and use
+## Standalone installation
+
+The default distribution for macOS and Windows is a runtime-bundled installer.
+Download the installer from [GitHub Releases](https://github.com/lawdmin/cli/releases/latest). These installer packages are unsigned. On macOS, open the package for
+your processor. On Windows x64, run the installer for your user. Open a new
+terminal or PowerShell window and run `ldm --help`. For an existing firm,
+create your first private news draft with:
+
+```sh
+ldm --firm YOUR_FIRM draft new
+```
+
+Enter your email and verification code, enter your title and text, review the firm and draft, and type
+`CONFIRM` to save the private draft.
+
+## Optional npm installation
 
 If you previously installed `lawadmin-cli`, remove it with `npm uninstall lawadmin-cli` before installing `@lawdmin/cli`. Both packages provide the `lawadmin` command.
 

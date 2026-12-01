@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 (2026-12-01)
+
+- Install ldm on Windows x64 and macOS with a bundled runtime.
+- Create a private news draft interactively with `ldm --firm YOUR_FIRM draft new`. Both npm executable names remain available.
+
 ## 0.3.1 (2026-11-30)
 
 - License the CLI under MIT. Source, issues and releases now live at https://github.com/lawdmin/cli.
