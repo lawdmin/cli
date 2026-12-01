@@ -13,6 +13,7 @@ Usage: lawadmin [--browser] [--base URL] [--no-session] signup [--firm SLUG]
        lawadmin logout
   signup
   session
+  draft new
   link-save JSON_FILE [JSON_FILE...]
   entries list [--limit N] [--cursor UUID]
   entries get ID
@@ -147,6 +148,29 @@ async function postAsset(client, url, file, bytes, requestId) {
  * @param {string} command
  * @param {string | undefined} firm
  */
+async function createPrivateDraft(firm, invoke, prompt) {
+  let cursor;
+  let type;
+  do {
+    const page = await invoke({ action: 'types.list', ...(cursor ? { cursor } : {}) });
+    type = page.items.find(item => item.key === 'digital_content' && item.lifecycle === 'active');
+    cursor = page.nextCursor;
+  } while (!type && cursor);
+  if (!type) throw new Error('Ask a firm administrator to initialize the digital content type.');
+  const title = (await prompt.question('Draft title: ')).trim();
+  if (!title || title.length > 200) throw new Error('Enter a title of 1 to 200 characters.');
+  const body = (await prompt.question('Draft text: ')).trim();
+  if (!body || body.length > 100000) throw new Error('Enter draft text of 1 to 100000 characters.');
+  stderr.write(`Private draft for ${firm}\n${JSON.stringify({ title, body }, null, 2)}\n`);
+  if ((await prompt.question('Type CONFIRM to save: ')) !== 'CONFIRM') throw new Error('Cancelled');
+  const requestId = randomUUID();
+  const document = {
+    typeVersionId: type.versionId, title, slug: `asset-${requestId}`,
+    values: { kind: 'news', body, website: false }, relations: {}, media: {},
+  };
+  return invoke({ action: 'entries.save', requestId, typeId: type.id, document }, requestId);
+}
+
 async function terminalSignIn(client, base, prompt, command, firm) {
   const auth = data => post(client, new URL('/api/cli/v1/auth', base), data);
   const email = (await prompt.question('Email: ')).trim();
@@ -197,7 +221,8 @@ async function main() {
     publication: ['catalog', 'changes', 'history', 'site', 'prepare'],
   };
   const isGroup = Object.hasOwn(groupCommands, command ?? '');
-  if (!['signup', 'session', 'link-save'].includes(command) && !isGroup) throw new Error('Unknown command or arguments; use --help');
+  const guidedDraft = command === 'draft' && args.length === 1 && args[0] === 'new';
+  if (!guidedDraft && !['signup', 'session', 'link-save'].includes(command) && !isGroup) throw new Error('Unknown command or arguments; use --help');
   if (isGroup && !groupCommands[command].includes(args[0])) throw new Error('Unknown command or arguments; use --help');
   if (['signup', 'session'].includes(command) && args.length) throw new Error('Unknown command or arguments; use --help');
   if ((firm && !validFirmSlug(firm)) || (!firm && command !== 'signup')) throw new Error('Specify a valid --firm slug');
@@ -300,7 +325,9 @@ async function main() {
 
     let result = session;
     if (command === 'signup') stderr.write('Firm membership verified. Platform administrator verification is required before website delivery.\n');
-    if (command === 'link-save') {
+    if (guidedDraft) {
+      result = await createPrivateDraft(firm, invoke, getPrompt());
+    } else if (command === 'link-save') {
       const drafts = await Promise.all(args.map(async path => JSON.parse(await readFile(path, 'utf8'))));
       if (drafts.some(item => !item.requestId || !item.fields) || new Set(drafts.map(item => item.requestId)).size !== drafts.length) throw new Error('Each JSON file needs unique requestId and fields');
       stderr.write(`Save private content drafts\n${JSON.stringify(drafts.map(item => item.fields), null, 2)}\n`);

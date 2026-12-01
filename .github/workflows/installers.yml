@@ -1,0 +1,34 @@
+name: Standalone installers
+on: [pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.2
+      - run: npm ci --ignore-scripts
+      - name: Build and install macOS package
+        if: runner.os == 'macOS'
+        run: |
+          LDM_NODE="$(command -v node)" sh installers/macos.sh
+          sudo installer -pkg dist/ldm-macos-*.pkg -target /
+          python3 installers/smoke.py /usr/local/bin/ldm
+      - name: Build and install Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $runtime = (Get-Command node.exe).Source
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DRuntime=$runtime" "/DVersion=$version" installers/windows.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = Start-Process dist/ldm-windows-x64.exe -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
+          if ($setup.ExitCode) { exit $setup.ExitCode }
+          python installers/smoke.py "$env:LOCALAPPDATA\Programs\Lawdmin\bin\ldm.cmd"
