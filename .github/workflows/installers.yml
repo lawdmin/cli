@@ -7,7 +7,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022]
+        os: [macos-15, macos-15-intel, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +15,9 @@ jobs:
         with:
           node-version: 24.22.2
       - run: npm ci --ignore-scripts
+      - name: Fetch bundled runtime license
+        shell: bash
+        run: curl --fail --location https://raw.githubusercontent.com/nodejs/node/v24.22.2/LICENSE --output installers/NODE-LICENSE.txt
       - name: Build and install macOS package
         if: runner.os == 'macOS'
         run: |
@@ -35,3 +38,8 @@ jobs:
           $setup = Start-Process dist/ldm-windows-x64.exe -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
           if ($setup.ExitCode) { exit $setup.ExitCode }
           & $python installers/smoke.py "$env:LOCALAPPDATA\Programs\Lawdmin\bin\ldm.cmd"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.os }}
+          path: dist/
+          if-no-files-found: error

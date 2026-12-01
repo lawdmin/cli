@@ -9,6 +9,8 @@ OutputDir=..\dist
 OutputBaseFilename=ldm-windows-x64
 UninstallDisplayName=Lawdmin CLI
 [Files]
+Source: "NODE-LICENSE.txt"; DestDir: "{app}"
+Source: "..\LICENSE"; DestDir: "{app}"
 Source: "{#Runtime}"; DestDir: "{app}"; DestName: "node.exe"
 Source: "..\lawadmin.mjs"; DestDir: "{app}"
 Source: "..\node_modules\playwright\*"; DestDir: "{app}\node_modules\playwright"; Flags: recursesubdirs

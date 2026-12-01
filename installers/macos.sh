@@ -7,7 +7,7 @@ trap 'rm -rf "$stage"' EXIT
 lib="$stage/usr/local/lib/lawdmin"
 mkdir -p "$lib" "$stage/usr/local/bin" dist
 cp "$LDM_NODE" "$lib/node"
-cp lawadmin.mjs package.json package-lock.json "$lib/"
+cp lawadmin.mjs package.json package-lock.json LICENSE installers/NODE-LICENSE.txt "$lib/"
 npm ci --omit=dev --ignore-scripts
 mkdir "$lib/node_modules"
 cp -R node_modules/playwright node_modules/playwright-core "$lib/node_modules/"
