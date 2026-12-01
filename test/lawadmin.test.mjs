@@ -8,6 +8,7 @@ test('help exposes session and draft upload commands', () => {
   assert.equal(result.status, 0);
   assert.match(result.stdout, /signup/);
   assert.match(result.stdout, /session/);
+  assert.match(result.stdout, /login.*existing firm/);
   assert.match(result.stdout, /link-save/);
   assert.match(result.stdout, /entries list/);
   assert.match(result.stdout, /assets upload/);
@@ -97,19 +98,23 @@ test('default commands use email codes and carry verified cookies to staff opera
   async function invoke(args, answers) {
     actions.length = 0;
     return promisify(execFile)(process.execPath, ['--import', fixture.pathname, cli.pathname, '--base', base, ...args], {
-      env: { ...process.env, TEST_ANSWERS: JSON.stringify(['staff@example.test', ...answers]) }, timeout: 10000,
+      env: { ...process.env, TEST_ANSWERS: JSON.stringify(answers) }, timeout: 10000,
     });
   }
-  await invoke(['--no-session', 'signup'], ['123456', 'Example', 'demo', 'Applicant', 'Bar', '123']);
+  await assert.rejects(invoke(['--no-session', 'signup'], ['']), /New firm signup cancelled/);
+  assert.deepEqual(actions, []);
+  await invoke(['--no-session', 'signup'], ['SIGNUP', 'staff@example.test', '123456', 'Example', 'demo', 'Applicant', 'Bar', '123']);
   assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'signup', 'session']);
   assert.equal(actions[0].purpose, 'signup');
   assert.equal(actions[2].firm.number, '123');
-  await invoke(['--firm', 'demo', '--no-session', 'session'], ['123456']);
-  assert.equal(actions[0].purpose, 'staff');
-  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session']);
-  await invoke(['--firm', 'demo', '--no-session', 'link-save', file], ['123456', 'CONFIRM']);
+  for (const command of ['login', 'session']) {
+    await invoke(['--firm', 'demo', '--no-session', command], ['staff@example.test', '123456']);
+    assert.equal(actions[0].purpose, 'staff');
+    assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session']);
+  }
+  await invoke(['--firm', 'demo', '--no-session', 'link-save', file], ['staff@example.test', '123456', 'CONFIRM']);
   assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session', 'link.save']);
-  await assert.rejects(invoke(['--firm', 'demo', '--no-session', 'link-save', file], ['000000']), /DENIED/);
+  await assert.rejects(invoke(['--firm', 'demo', '--no-session', 'link-save', file], ['staff@example.test', '000000']), /DENIED/);
   assert.deepEqual(actions.map(a => a.action), ['send', 'verify']);
 });
 

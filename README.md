@@ -9,8 +9,13 @@ The LawAdmin CLI is provided by [LawAdmin](https://lawdmin.com/landing). The pub
 The default distribution for macOS and Windows is a runtime-bundled installer.
 Download the installer from [GitHub Releases](https://github.com/lawdmin/cli/releases/latest). These installer packages are unsigned. On macOS, open the package for
 your processor. On Windows x64, run the installer for your user. Open a new
-terminal or PowerShell window and run `ldm --help`. For an existing firm,
-create your first private news draft with:
+terminal or PowerShell window and run `ldm --help`. For an existing firm, including litigation staff, sign in with your invited email and emailed verification code:
+
+```sh
+ldm --firm YOUR_FIRM login
+```
+
+To create your first private news draft:
 
 ```sh
 ldm --firm YOUR_FIRM draft new
@@ -27,17 +32,16 @@ With Node.js 24 or later, install the CLI in your working directory:
 
 ```sh
 npm install --save-exact @lawdmin/cli@latest
-npx --no-install lawadmin signup
-npx --no-install lawadmin --firm YOUR_FIRM session
+npx --no-install ldm --firm YOUR_FIRM login
 npx --no-install lawadmin --firm YOUR_FIRM link-save article.json
 ```
 
-Each sign-in prompts for your email and an emailed verification code in the terminal. Signup also asks for the firm name, subdomain, lawyer name, bar association and registration number. For draft uploads, review the displayed fields and type `CONFIRM` before saving. Drafts are private; the CLI does not publish them. Signup and publication are separate: delivery requires platform administrator verification and a separate publication request.
+Each sign-in prompts for your email and an emailed verification code in the terminal. To register a new firm, run `ldm signup` and type `SIGNUP` when prompted. Signup also asks for the firm name, subdomain, lawyer name, bar association and registration number. For draft uploads, review the displayed fields and type `CONFIRM` before saving. Drafts are private; the CLI does not publish them. Signup and publication are separate: delivery requires platform administrator verification and a separate publication request.
 
-Commands in 0.3.0:
+Commands:
 
 ```text
-signup, session, logout, link-save
+signup, login, session, logout, draft new, link-save
 entries list|get|save
 types list|get
 assets list|get|upload
