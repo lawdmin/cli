@@ -15,7 +15,12 @@ Usage: lawadmin [--browser] [--base URL] [--no-session] signup [--firm SLUG]
   login    Sign in to an existing firm with an invited email
   session  Alias for login
   draft new
+  firm save JSON_FILE
+  brand upload-logo FILE [--slot header|footer|wordmark] [--request-id UUID]
   link-save JSON_FILE [JSON_FILE...]
+  profiles list [--limit N] [--cursor UUID]
+  profiles create JSON_FILE
+  profiles history-add PROFILE_ID JSON_FILE
   entries list [--limit N] [--cursor UUID]
   entries get ID
   entries save JSON_FILE
@@ -195,6 +200,10 @@ function parseLimit(value, max) {
   return limit;
 }
 
+function isRequestUuid(value) {
+  return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
 async function readJsonFile(path) {
   return JSON.parse(await readFile(path, 'utf8'));
 }
@@ -216,6 +225,9 @@ async function main() {
   }
 
   const groupCommands = {
+    firm: ['save'],
+    brand: ['upload-logo'],
+    profiles: ['list', 'create', 'history-add'],
     entries: ['list', 'get', 'save'],
     types: ['list', 'get'],
     assets: ['list', 'get', 'upload'],
@@ -235,7 +247,20 @@ async function main() {
   if (isGroup) {
     const [sub, ...rest] = args;
     const working = [...rest];
-    if (sub === 'list') {
+    if (command === 'brand') {
+      const slot = takeArgOption(working, '--slot') ?? 'header';
+      const requestId = takeArgOption(working, '--request-id') ?? randomUUID();
+      if (!['header', 'footer', 'wordmark'].includes(slot)) throw new Error('Use --slot header, footer, or wordmark');
+      if (!isRequestUuid(requestId)) throw new Error('--request-id must be a UUID');
+      if (working.length !== 1 || working[0].startsWith('--')) throw new Error('Specify one logo image file');
+      plan = { fileWrite: 'brand.upload-logo', files: working, slot, requestId };
+    } else if (command === 'profiles' && sub === 'history-add') {
+      const [profileId, file] = working;
+      if (working.length !== 2 || !isRequestUuid(profileId) || file.startsWith('--')) {
+        throw new Error('Specify PROFILE_ID (UUID) and one JSON file');
+      }
+      plan = { fileWrite: 'profiles.history-add', profileId, files: [file] };
+    } else if (sub === 'list') {
       const limit = parseLimit(takeArgOption(working, '--limit'), 100);
       const cursor = takeArgOption(working, '--cursor');
       if (working.length) throw new Error('Unknown command or arguments; use --help');
@@ -357,6 +382,21 @@ async function main() {
 
 async function runFileWrite({ plan, client, base, firm, invoke, postAsset, getPrompt }) {
   const action = plan.fileWrite;
+  if (action === 'brand.upload-logo') {
+    const [file] = plan.files;
+    const { slot, requestId } = plan;
+    const info = await stat(file);
+    if (!info.isFile() || info.size > 20 * 1024 * 1024) throw new Error('Specify an image file no larger than 20 MiB');
+    const bytes = await readFile(file);
+    sniffImage(bytes);
+    stderr.write(`Review brand logo upload\n${JSON.stringify({ firm, slot, file, bytes: bytes.length, requestId }, null, 2)}\n`);
+    if ((await getPrompt().question('Type CONFIRM to continue: ')) !== 'CONFIRM') throw new Error('Cancelled');
+    const url = new URL('/api/cli/v1/assets/brand-logo', base);
+    url.search = new URLSearchParams({ firm, slot }).toString();
+    const logo = await postAsset(client, url, file, bytes, requestId);
+    if (!logo?.id || logo.slot !== slot) throw new Error('LawAdmin did not confirm the draft logo assignment');
+    return { ...logo, requestId };
+  }
   if (action === 'assets.upload') {
     const files = plan.files;
     const summaries = [];
@@ -382,7 +422,55 @@ async function runFileWrite({ plan, client, base, firm, invoke, postAsset, getPr
   const { requestId } = payload;
   let summary;
   let body;
-  if (action === 'entries.save') {
+  if (action === 'firm.save') {
+    const { fields } = payload;
+    const allowedFields = ['name', 'description', 'phoneDisplay', 'phone', 'email', 'address', 'hours', 'mapUrl'];
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields) || !Object.keys(fields).length ||
+        Object.entries(fields).some(([key, value]) => !allowedFields.includes(key) || typeof value !== 'string')) {
+      throw new Error('firm save JSON needs a non-empty fields object containing only firm information strings');
+    }
+    if (Object.keys(payload).some(key => key !== 'requestId' && key !== 'fields')) {
+      throw new Error('firm save JSON only accepts requestId and fields at the top level');
+    }
+    if (!isRequestUuid(requestId)) {
+      throw new Error('firm save JSON needs a UUID for requestId');
+    }
+    summary = { firm, fields };
+    body = { action, requestId, fields };
+  } else if (action === 'profiles.history-add' || action === 'profiles.create') {
+    const { entries } = payload;
+    const create = action === 'profiles.create';
+    const allowedKeys = create ? ['requestId', 'name', 'jobTitle', 'entries'] : ['requestId', 'entries'];
+    const categories = ['학력', '경력', '주요사건', '방송출연', '수상', '자문', '강의'];
+    if (!isRequestUuid(requestId) || Object.keys(payload).some(key => !allowedKeys.includes(key)) ||
+        !Array.isArray(entries) || entries.length < 1 || entries.length > 200) {
+      throw new Error('History JSON needs a UUID requestId, 1–200 entries, and only the supported fields');
+    }
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object' || Object.keys(entry).some(key => !['category', 'period', 'content'].includes(key)) ||
+          !categories.includes(entry.category) || typeof entry.period !== 'string' ||
+          typeof entry.content !== 'string' || !entry.content.trim() || entry.content.trim().length > 2000) {
+        throw new Error('Each history entry needs a category, period and content');
+      }
+      const period = entry.period.trim();
+      const dates = /^(\d{4})(?:\s*[-–~]\s*(\d{4}|현재))?$/.exec(period);
+      if (period.length > 30 || (period && (!dates || (dates[2] && dates[2] !== '현재' && dates[2] < dates[1])))) {
+        throw new Error('Use a year or ascending year range for period (for example 2020–2022 or 2025–현재)');
+      }
+    }
+    if (create) {
+      const { name, jobTitle } = payload;
+      if ([name, jobTitle].some(value => typeof value !== 'string' || !value.trim() || value.trim().length > 200)) {
+        throw new Error('Profile JSON needs name and jobTitle, each 1–200 characters');
+      }
+      const draft = { name: name.trim(), jobTitle: jobTitle.trim(), entries };
+      summary = { firm, visibility: 'private', ...draft };
+      body = { action, requestId, ...draft };
+    } else {
+      summary = { firm, profileId: plan.profileId, entries };
+      body = { action, requestId, id: plan.profileId, entries };
+    }
+  } else if (action === 'entries.save') {
     if (!payload.typeId || !payload.document) throw new Error('entries save JSON needs typeId and document');
     summary = { requestId, id: payload.id ?? null, typeId: payload.typeId, title: payload.document.title ?? null, slug: payload.document.slug ?? null };
     body = { action, requestId, ...(payload.id ? { id: payload.id } : {}), ...(payload.expectedRevision ? { expectedRevision: payload.expectedRevision } : {}), typeId: payload.typeId, document: payload.document };
