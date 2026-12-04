@@ -8,7 +8,7 @@ test('help exposes session and draft upload commands', () => {
   assert.equal(result.status, 0);
   assert.match(result.stdout, /signup/);
   assert.match(result.stdout, /session/);
-  assert.match(result.stdout, /login.*existing firm/);
+  assert.match(result.stdout, /login.*Enter your email/);
   assert.match(result.stdout, /link-save/);
   assert.match(result.stdout, /firm save JSON_FILE/);
   assert.match(result.stdout, /brand upload-logo FILE/);
@@ -87,9 +87,9 @@ test('default commands use email codes and carry verified cookies to staff opera
       res.setHeader('Set-Cookie', 'verified=yes; HttpOnly; Path=/');
       allowed = true;
     }
-    if (verified && (auth ? command.action === 'signup' : req.url === '/api/cli/v1?firm=demo')) allowed = true;
+    if (verified && (auth ? ['signup','access'].includes(command.action) : req.url === '/api/cli/v1?firm=demo')) allowed = true;
     res.writeHead(allowed ? 200 : 401, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(allowed ? { data: { firm: 'demo' } } : { error: { code: 'DENIED' } }));
+    res.end(JSON.stringify(allowed ? { data: command.action === 'access' ? { firms: ['demo'], email: 'staff@example.test', userId: 'user-1' } : { firm: 'demo', userId: 'user-1' } } : { error: { code: 'DENIED' } }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -111,13 +111,17 @@ test('default commands use email codes and carry verified cookies to staff opera
   assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'signup', 'session']);
   assert.equal(actions[0].purpose, 'signup');
   assert.equal(actions[2].firm.number, '123');
+  await invoke(['--no-session'], ['staff@example.test', '123456']);
+  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access', 'session']);
+  await assert.rejects(invoke(['--no-session', '--firm', 'other', 'entries', 'list'], ['staff@example.test', '123456']), /Firm access required/);
+  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access']);
   for (const command of ['login', 'session']) {
     await invoke(['--firm', 'demo', '--no-session', command], ['staff@example.test', '123456']);
-    assert.equal(actions[0].purpose, 'staff');
-    assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session']);
+    assert.equal(actions[0].purpose, 'onboard');
+    assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access', 'session']);
   }
   await invoke(['--firm', 'demo', '--no-session', 'link-save', file], ['staff@example.test', '123456', 'CONFIRM']);
-  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session', 'link.save']);
+  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access', 'session', 'link.save']);
   await assert.rejects(invoke(['--firm', 'demo', '--no-session', 'link-save', file], ['staff@example.test', '000000']), /DENIED/);
   assert.deepEqual(actions.map(a => a.action), ['send', 'verify']);
 
@@ -130,17 +134,17 @@ test('default commands use email codes and carry verified cookies to staff opera
   const args = ['--firm', 'demo', '--no-session', 'firm', 'save', firmFile];
   const signIn = ['staff@example.test', '123456'];
   await assert.rejects(invoke(args, [...signIn, '']), /Cancelled/);
-  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session']);
+  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access', 'session']);
 
   const savedFirm = await invoke(args, [...signIn, 'CONFIRM']);
   assert.match(savedFirm.stderr, /"firm": "demo"/);
   assert.match(savedFirm.stderr, /"name": "Example Firm"/);
-  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session', 'firm.save']);
+  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access', 'session', 'firm.save']);
   assert.deepEqual(actions.at(-1), { action: 'firm.save', ...firmInfo });
 
   await writeFile(firmFile, JSON.stringify({ ...firmInfo, fields: { organizationId: 'another-firm' } }));
   await assert.rejects(invoke(args, signIn), /only firm information strings/);
-  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session']);
+  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access', 'session']);
 });
 
 test('session file is reused, writes use stable idempotency keys, and logout removes it', async t => {
@@ -182,8 +186,9 @@ test('session file is reused, writes use stable idempotency keys, and logout rem
       res.setHeader('Set-Cookie', 'verified=yes; HttpOnly; Path=/');
       allowed = true;
     }
-    if (verified && !auth) allowed = true;
+    if (verified && (!auth || command.action === 'access')) allowed = true;
     let data = { firm: 'demo', organizationId: 'org-1', userId: 'user-1', access: null };
+    if (command.action === 'access') data = { firms: ['demo'], email: 'staff@example.test', userId: 'user-1' };
     if (command.action === 'profiles.list') data = { items: [{ id: profileId, name: 'Example Lawyer' }], nextCursor: null };
     if (command.action === 'profiles.create') data = { id: profileId, historyCount: 1, reviewUrl: base + '/admin/firm-info?firm=demo&section=members&drawer_id=' + profileId };
     if (command.action === 'profiles.history-add') data = { id: profileId, added: 1 };
@@ -215,7 +220,7 @@ test('session file is reused, writes use stable idempotency keys, and logout rem
   // First command signs in and writes the session file at 0600.
   const first = await invoke(['--firm', 'demo', 'session'], ['staff@example.test', '123456']);
   assert.equal(JSON.parse(first.stdout).firm, 'demo');
-  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'session']);
+  assert.deepEqual(actions.map(a => a.action), ['send', 'verify', 'access', 'session']);
   assert.equal((await stat(sessionFile)).mode & 0o777, 0o600);
   // Second command reuses the file: no email or code prompts.
   const second = await invoke(['--firm', 'demo', 'entries', 'list', '--limit', '5'], []);
