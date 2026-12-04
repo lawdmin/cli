@@ -9,10 +9,10 @@ The LawAdmin CLI is provided by [LawAdmin](https://lawdmin.com/landing). The pub
 The default distribution for macOS and Windows is a runtime-bundled installer.
 Download the installer from [GitHub Releases](https://github.com/lawdmin/cli/releases/latest). These installer packages are unsigned. On macOS, open the package for
 your processor. On Windows x64, run the installer for your user. Open a new
-terminal or PowerShell window and run `ldm --help`. For an existing firm, including litigation staff, sign in with your invited email and emailed verification code:
+terminal or PowerShell window and start sign-in:
 
 ```sh
-ldm --firm YOUR_FIRM login
+ldm
 ```
 
 To create your first private news draft:
@@ -32,11 +32,11 @@ With Node.js 24 or later, install the CLI in your working directory:
 
 ```sh
 npm install --save-exact @lawdmin/cli@latest
-npx --no-install ldm --firm YOUR_FIRM login
+npx --no-install ldm
 npx --no-install lawadmin --firm YOUR_FIRM link-save article.json
 ```
 
-Each sign-in prompts for your email and an emailed verification code in the terminal. To register a new firm, run `ldm signup` and type `SIGNUP` when prompted. Signup also asks for the firm name, subdomain, lawyer name, bar association and registration number. For draft uploads, review the displayed fields and type `CONFIRM` before saving. Drafts are private; the CLI does not publish them. Signup and publication are separate: delivery requires platform administrator verification and a separate publication request.
+On first use, enter your email. Enter the emailed code in the terminal or type `browser` to sign in on the web. If you have no firm yet, the CLI opens web signup and waits. Choose a firm if you belong to several. After any required MFA, the original command continues. An explicit `--firm` must match your membership. To register a new firm, run `ldm signup` and type `SIGNUP` when prompted. Signup also asks for the firm name, subdomain, lawyer name, bar association and registration number. For draft uploads, review the displayed fields and type `CONFIRM` before saving. Drafts are private; the CLI does not publish them. Signup and publication are separate: delivery requires platform administrator verification and a separate publication request.
 
 Commands:
 

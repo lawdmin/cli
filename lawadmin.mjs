@@ -9,10 +9,10 @@ import { stdin, stdout, stderr, env } from 'node:process';
 
 const help = `LawAdmin CLI (email code sign-in)
 Usage: lawadmin [--browser] [--base URL] [--no-session] signup [--firm SLUG]
-       lawadmin --firm SLUG [--browser] [--base URL] [--no-session] COMMAND [arguments]
+       lawadmin [--firm SLUG] [--browser] [--base URL] [--no-session] COMMAND [arguments]
        lawadmin logout
   signup   Register a new firm (requires confirmation)
-  login    Sign in to an existing firm with an invited email
+  login    Enter your email to sign in (default when no command is given)
   session  Alias for login
   draft new
   firm save JSON_FILE
@@ -37,13 +37,13 @@ Usage: lawadmin [--browser] [--base URL] [--no-session] signup [--firm SLUG]
   publication site JSON_FILE
   publication prepare JSON_FILE
 
-Enter the verification code from your email in the terminal. Use --browser for
+Enter the verification code from your email in the terminal. Type browser at the code prompt or use --browser for
 browser sign-in instead. A successful sign-in is kept in a short-lived session
 file for later commands; use --no-session for a one-shot sign-in and logout to
 remove the session file. Publication approval is not a CLI command.
 `;
 const argv = process.argv.slice(2);
-if (!argv.length || argv.includes('--help')) { stdout.write(help); process.exit(0); }
+if (argv.includes('--help')) { stdout.write(help); process.exit(0); }
 function takeOption(name, fallback) {
   const index = argv.indexOf(name);
   if (index < 0) return fallback;
@@ -80,7 +80,7 @@ async function deleteSession() {
 async function readStoredSession(base, firm) {
   let parsed;
   try { parsed = JSON.parse(await readFile(sessionPath(), 'utf8')); } catch { return null; }
-  if (!parsed || parsed.version !== 1 || parsed.origin !== base.origin || parsed.firm !== firm) return null;
+  if (!parsed || parsed.version !== 1 || parsed.origin !== base.origin || !validFirmSlug(parsed.firm) || (firm && parsed.firm !== firm)) return null;
   if (!parsed.storageState || !parsed.expiresAt || Date.parse(parsed.expiresAt) <= Date.now()) {
     await deleteSession();
     return null;
@@ -177,13 +177,12 @@ async function createPrivateDraft(firm, invoke, prompt) {
   return invoke({ action: 'entries.save', requestId, typeId: type.id, document }, requestId);
 }
 
-async function terminalSignIn(client, base, prompt, command, firm) {
+async function terminalSignup(client, base, prompt, firm) {
   const auth = data => post(client, new URL('/api/cli/v1/auth', base), data);
   const email = (await prompt.question('Email: ')).trim();
-  await auth({ action: 'send', purpose: command === 'signup' ? 'signup' : 'staff', email });
+  await auth({ action: 'send', purpose: 'signup', email });
   const code = (await prompt.question('Verification code from your email: ')).trim();
   await auth({ action: 'verify', email, code });
-  if (command !== 'signup') return firm;
   const name = await prompt.question('Firm name: ');
   const slug = firm ?? (await prompt.question('Firm subdomain: ')).trim();
   const lawyer = await prompt.question('Lawyer name: ');
@@ -191,6 +190,16 @@ async function terminalSignIn(client, base, prompt, command, firm) {
   const number = await prompt.question('Attorney registration number: ');
   const result = await auth({ action: 'signup', firm: { name, slug, lawyer, bar, number } });
   return result.firm;
+}
+
+async function waitForBrowser(check, page) {
+  const deadline = Date.now() + 15 * 60_000;
+  while (Date.now() < deadline && !page.isClosed()) {
+    const result = await check();
+    if (result) return result;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  throw new Error('Browser sign-in ended or timed out. Run the command again to continue.');
 }
 
 function parseLimit(value, max) {
@@ -210,11 +219,12 @@ async function readJsonFile(path) {
 
 async function main() {
   let firm = takeOption('--firm');
+  const requestedFirm = firm;
   const base = new URL(takeOption('--base', 'https://app.lawdmin.com'));
   if (base.username || base.password || base.search || base.hash || base.pathname !== '/' || !((base.protocol === 'https:' && base.hostname === 'app.lawdmin.com' && !base.port) || (base.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(base.hostname)))) throw new Error('Use https://app.lawdmin.com or a local development origin');
   const useBrowser = takeFlag('--browser');
   const noSession = takeFlag('--no-session');
-  const [requestedCommand, ...args] = argv;
+  const [requestedCommand = 'login', ...args] = argv;
   const command = requestedCommand === 'login' ? 'session' : requestedCommand;
 
   if (command === 'logout') {
@@ -239,7 +249,7 @@ async function main() {
   if (!guidedDraft && !['signup', 'session', 'link-save'].includes(command) && !isGroup) throw new Error('Unknown command or arguments; use --help');
   if (isGroup && !groupCommands[command].includes(args[0])) throw new Error('Unknown command or arguments; use --help');
   if (['signup', 'session'].includes(command) && args.length) throw new Error('Unknown command or arguments; use --help');
-  if ((firm && !validFirmSlug(firm)) || (!firm && command !== 'signup')) throw new Error('Specify a valid --firm slug');
+  if (firm !== undefined && !validFirmSlug(firm)) throw new Error('Specify a valid --firm slug');
   if (command === 'link-save' && (!args.length || args.length > 20)) throw new Error('Specify between 1 and 20 JSON files');
 
   // Validate group arguments before any sign-in.
@@ -312,9 +322,10 @@ async function main() {
 
     let session = null;
     let reused = false;
-    const stored = (!noSession && command !== 'signup' && validFirmSlug(firm)) ? await readStoredSession(base, firm) : null;
+    const stored = (!noSession && command !== 'signup') ? await readStoredSession(base, firm) : null;
     if (stored) {
       try {
+        firm = stored.firm;
         client = await http.newContext({ storageState: stored.storageState });
         session = await invoke({ action: 'session' });
         reused = true;
@@ -322,6 +333,7 @@ async function main() {
         await client?.dispose().catch(() => {});
         client = undefined;
         if (error?.status !== 401) throw error;
+        firm = requestedFirm;
         await deleteSession();
       }
     }
@@ -332,26 +344,89 @@ async function main() {
         );
         if (confirmation !== 'SIGNUP') throw new Error('New firm signup cancelled');
       }
-      if (useBrowser) {
+      let verifiedUser;
+      if (command !== 'signup') {
+        const activePrompt = getPrompt();
+        client = await http.newContext();
+        let page;
+        async function open(path) {
+          if (!page) {
+            try { browser = await chromium.launch({ headless: false }); }
+            catch { browser = await chromium.launch({ channel: 'chrome', headless: false }); }
+            const context = await browser.newContext({ storageState: await client.storageState() });
+            await client.dispose();
+            client = context.request;
+            page = await context.newPage();
+          }
+          await page.goto(new URL(path, base).href);
+        }
+        const auth = data => post(client, new URL('/api/cli/v1/auth', base), data);
+        const email = (await activePrompt.question('Email: ')).trim().toLowerCase();
+        await auth({ action: 'send', purpose: 'onboard', email });
+        const code = useBrowser ? 'browser' : (await activePrompt.question('Verification code (or type browser): ')).trim();
+        async function access() {
+          const state = await auth({ action: 'access' });
+          if (state.email?.toLowerCase() !== email) throw new Error('The browser signed in with a different email.');
+          return state;
+        }
+        if (code.toLowerCase() === 'browser') {
+          await open('/login/cli');
+          await page.getByLabel('이메일', { exact: true }).fill(email);
+          stderr.write('Complete sign-in in the opened browser.\n');
+          await waitForBrowser(async () => {
+            try { return await access(); }
+            catch (error) { if (error.code !== 'LOGIN_REQUIRED') throw error; }
+          }, page);
+        } else {
+          await auth({ action: 'verify', email, code });
+        }
+        let state = await access();
+        if (!state.firms.length) {
+          if (!state.signupEnabled) throw new Error('Firm access is required. Ask your firm administrator for an invitation.');
+          await open('/signup/setup');
+          stderr.write('Complete web signup. The command will continue when your firm is available.\n');
+          state = await waitForBrowser(async () => {
+            const current = await access();
+            if (current.firms.length) return current;
+          }, page);
+        }
+        if (!firm) firm = state.firms.length === 1 ? state.firms[0] :
+          (await activePrompt.question('Select a firm (' + state.firms.join(', ') + '): ')).trim();
+        if (!validFirmSlug(firm) || !state.firms.includes(firm)) throw new Error('Firm access required for the selected firm.');
+        verifiedUser = state.userId;
+        try { session = await invoke({ action: 'session' }); }
+        catch (error) {
+          if (error.code !== 'MFA_REQUIRED') throw error;
+          await open('/auth/mfa?next=' + encodeURIComponent('/admin?firm=' + firm));
+          stderr.write('Complete staff MFA in the opened browser.\n');
+          session = await waitForBrowser(async () => {
+            try { return await invoke({ action: 'session' }); }
+            catch (err) { if (err.code !== 'MFA_REQUIRED') throw err; }
+          }, page);
+        }
+        if (browser) {
+          const storageState = await client.storageState();
+          await browser.close();
+          browser = undefined;
+          client = await http.newContext({ storageState });
+          session = await invoke({ action: 'session' });
+        }
+        if (!verifiedUser || verifiedUser !== session.userId) throw new Error('Signed-in account changed.');
+      } else if (useBrowser) {
         browser = await chromium.launch({ headless: false });
         const context = await browser.newContext();
         client = context.request;
         const page = await context.newPage();
         const activePrompt = getPrompt();
-        if (command === 'signup') {
-          await page.goto(new URL('/signup', base).href);
-          await activePrompt.question('Complete signup and email verification in the opened browser (open the email link in that same browser), then press Enter here: ');
-          if (!firm) firm = (await activePrompt.question('Enter the new firm subdomain: ')).trim();
-        } else {
-          await page.goto(new URL(`/admin?firm=${encodeURIComponent(firm)}`, base).href);
-          await activePrompt.question('Sign in to LawAdmin in the browser, select the firm, then press Enter here: ');
-        }
+        await page.goto(new URL('/signup', base).href);
+        await activePrompt.question('Complete signup in the opened browser, then press Enter here: ');
+        if (!firm) firm = (await activePrompt.question('Enter the new firm subdomain: ')).trim();
       } else {
         client = await http.newContext();
-        firm = await terminalSignIn(client, base, getPrompt(), command, firm);
+        firm = await terminalSignup(client, base, getPrompt(), firm);
       }
       if (!validFirmSlug(firm)) throw new Error('Invalid firm subdomain');
-      session = await invoke({ action: 'session' });
+      session ??= await invoke({ action: 'session' });
       if (!noSession) await saveSession(base, firm, client);
     }
     if (!validFirmSlug(firm)) throw new Error('Invalid firm subdomain');
