@@ -42,6 +42,9 @@ Commands:
 
 ```text
 signup, login, session, logout, draft new, link-save
+firm save JSON_FILE
+brand upload-logo FILE
+profiles list|create|history-add
 entries list|get|save
 types list|get
 assets list|get|upload
@@ -52,6 +55,98 @@ publication catalog|changes|history|site|prepare
 Reads print JSON. Writes (`save`, `upload`, `site`, `prepare`) display a review summary and require typing `CONFIRM`. `publication prepare` freezes a release; publication approval is a separate web action.
 
 For browser sign-in, pass `--browser` and install Chromium with `npx --no-install playwright install chromium`. Complete sign-in in the opened browser. The browser option does not require entering the verification code in the terminal.
+
+## Upload basic firm information
+
+After a website template has been set up in LawAdmin, create a file named
+`firm.json` with a UUID for `requestId` and the fields you want to update.
+
+```json
+{
+  "requestId": "45cca8e8-2c21-4a7d-a256-32a95c631215",
+  "fields": {
+    "name": "Example Law Firm",
+    "phone": "02-1234-5678",
+    "email": "contact@example.com"
+  }
+}
+```
+
+Run the command in your terminal, review the firm and fields, and type
+`CONFIRM` in the terminal.
+
+```sh
+ldm --firm YOUR_FIRM firm save firm.json
+```
+
+You can also supply `description`, `phoneDisplay`, `address`, `hours`, and
+`mapUrl`. Each value is a string. Omitted fields keep their current values.
+Use a new UUID for each new change. The information is saved in the website
+draft under 법인정보 → 브랜드 → 기본 정보. Publishing requires a separate web action.
+
+## Upload a brand logo
+
+Pass the image file directly in your terminal. Review the firm, file, and
+logo slot, then type `CONFIRM`.
+
+```sh
+ldm --firm YOUR_FIRM brand upload-logo logo.png
+```
+
+This uploads a private PNG, JPEG, GIF, or WebP image to the existing website's
+draft and assigns it as the header logo. Use `--slot footer` or `--slot wordmark`
+to assign a different logo. Publishing requires the website's review flow.
+If an upload or draft save fails, retry with the same file, slot, and
+`--request-id UUID` shown in the review.
+
+### Create a private member draft
+
+Run this command in the terminal.
+
+```sh
+ldm --firm YOUR_FIRM profiles create member.json
+```
+
+Put the member's name, job title, and 1–200 history entries in `member.json`.
+Use a fresh UUID for a new draft and keep the same file for retries.
+
+```json
+{
+  "requestId": "81cf8b80-4c5c-45f2-a3ee-1c7be4cd4137",
+  "name": "Example Lawyer",
+  "jobTitle": "Attorney",
+  "entries": [
+    { "category": "경력", "period": "2020–2022", "content": "Example Law Firm, attorney" }
+  ]
+}
+```
+
+Review the profile and history in the terminal, then type `CONFIRM`.
+Open the returned `reviewUrl` in Admin to review the saved private draft.
+Website publication is a separate action.
+
+### Add history to a member profile
+
+Run these commands in the terminal. Get the member profile ID from the first command.
+
+```sh
+ldm --firm YOUR_FIRM profiles list
+ldm --firm YOUR_FIRM profiles history-add PROFILE_ID history.json
+```
+
+Put the history in `history.json`. Use a fresh UUID for each set of changes and keep it for retries.
+
+```json
+{
+  "requestId": "eaa2e648-fb6a-4bca-95ee-0bccfb55faf4",
+  "entries": [
+    { "category": "경력", "period": "2020–2022", "content": "Example Law Firm, lawyer" },
+    { "category": "학력", "period": "2020", "content": "Example University, law degree" }
+  ]
+}
+```
+
+Review the firm, profile ID, and entries shown in the terminal. Type `CONFIRM` to save the additions to the member draft. The result reports how many entries were added. Exact repeats with equivalent year-range separators are skipped. Website publication is a separate action.
 
 ## Data and sessions
 

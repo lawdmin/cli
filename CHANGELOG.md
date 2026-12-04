@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 (2026-12-04)
+
+- Add `profiles create JSON_FILE` to save a private member draft with its history and return an Admin review link.
+- Add `profiles list` and `profiles history-add` to append reviewed member history.
+- Add `brand upload-logo` to upload an image and assign it to a draft brand logo slot.
+- Add `firm save JSON_FILE` to upload basic firm information into the website draft.
+
 ## 0.4.1 (2026-12-01)
 
 - Add `ldm --firm SLUG login` for existing firm members. The `session` command remains available.
