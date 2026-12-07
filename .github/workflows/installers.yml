@@ -38,7 +38,7 @@ jobs:
           $setup = Start-Process dist/ldm-windows-x64.exe -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
           if ($setup.ExitCode) { exit $setup.ExitCode }
           & $python installers/smoke.py "$env:LOCALAPPDATA\Programs\Lawdmin\bin\ldm.cmd"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: installer-${{ matrix.os }}
           path: dist/
